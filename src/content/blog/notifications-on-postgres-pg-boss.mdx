@@ -1,0 +1,178 @@
+---
+title: "Do You Really Need a Redis Queue? Build Notifications on Postgres First"
+date: "2026-11-30"
+summary: "Before adding Redis and a job queue for notifications, see how far Postgres and pg-boss can take you: a transactional outbox, a durable dedupe key and a SKIP LOCKED dispatcher."
+tags: ["PostgreSQL", "System Design", "Backend"]
+cover: "/images/blog/notifications-on-postgres-pg-boss.png"
+draft: false
+---
+
+## Introduction
+
+Someone asks, "How would you design a notification system?"
+
+My first reflex used to be: *Redis and BullMQ.* Queues, workers, retries, it feels like the standard answer.
+
+But while building notifications for a real product, I stopped and asked a different set of questions first:
+
+- How many notifications do we send **right now**?
+- Do we already run a Redis we can trust with jobs?
+- What happens if a notification is sent twice, or never?
+
+The answers changed my decision. This post is about that decision, and why **starting with the guarantees you need, not the tool**, can save a small team a lot of time and money.
+
+> Note: the tables and column names here are general examples, not from any real system.
+
+## The problem: four channels, one backend
+
+Imagine a healthcare app and a clinic dashboard sharing one Express and Postgres backend. The events are:
+
+- an appointment is confirmed (WhatsApp message plus an in-app entry)
+- a refund is initiated and later succeeds (in-app)
+- a medicine reminder is due (push plus in-app inbox)
+- a new clinic signs up (email)
+
+The only hard constraint was budget. The Redis we had was a free tier, which is fine for short-lived keys but not something I want to trust with jobs I must never lose.
+
+## Why a plain "send it in the request" isn't enough
+
+The first attempt is usually this:
+
+```js
+await db.query('UPDATE payments SET status = $1 WHERE id = $2', ['paid', id]);
+await sendWhatsapp(user, appointment);   // what if this fails?
+await sendPush(user, 'Appointment confirmed');
+```
+
+If the WhatsApp call fails, you either lose the message or fail a payment that already succeeded. If the process crashes between the two lines, the payment is saved and nobody is told. And a retried webhook sends everything again.
+
+Many teams stop here and conclude, "we need a proper queue."
+
+That conclusion is often premature.
+
+## What Postgres already gives you
+
+- **Transactions**, so several writes succeed or fail together
+- **Unique indexes**, so the database can refuse duplicates forever
+- **`FOR UPDATE SKIP LOCKED`**, so many workers can take work without colliding
+- **pg-boss**, a job queue that stores its jobs in Postgres
+
+### The outbox: write the notification and the job together
+
+The idea is to write the inbox row and the job in the **same transaction** as the business event.
+
+```js
+await client.query('BEGIN');
+
+const row = await insertNotification(client, { userId, type, dedupeKey, ... });
+if (!row) {                       // duplicate: someone already sent this
+  await client.query('ROLLBACK');
+  return null;
+}
+
+await enqueue('push', { userId, title, body }, { client });  // same transaction
+
+await client.query('COMMIT');
+```
+
+If anything fails, both the row and the job disappear. Workers only see the job after `COMMIT`. After the commit I also publish to any open live stream, and an error there is ignored, because the inbox row is already safe.
+
+This is the part Redis can't give you. A Redis job and a Postgres row live in two systems, so there is always a gap between them.
+
+### Dedupe: let the database decide
+
+A queue's `singletonKey` only blocks duplicates while the first job is still alive. Once it finishes, the same key can be queued again, so it isn't a permanent guard.
+
+The durable guard is a unique index:
+
+```sql
+ALTER TABLE user_notifications ADD COLUMN dedupe_key text;
+
+CREATE UNIQUE INDEX user_notifications_dedupe_uq
+  ON user_notifications (dedupe_key)
+  WHERE dedupe_key IS NOT NULL;
+```
+
+```sql
+INSERT INTO user_notifications (user_id, type, title, body, dedupe_key)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT DO NOTHING
+RETURNING id;
+```
+
+No row returned means it already existed, so send nothing. Each event builds its own key, for example `appointment-confirmed-<id>`. A replayed webhook can't create a second notification.
+
+### Reminders: a dispatcher that many workers can share
+
+Medicine reminders are due at specific times. A cron job runs every minute and claims due rows in one statement:
+
+```sql
+WITH due AS (
+  SELECT id
+  FROM reminder_doses
+  WHERE status = 'pending'
+    AND due_at <= now()
+    AND (retry_after IS NULL OR retry_after <= now())
+  ORDER BY due_at
+  LIMIT 200
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE reminder_doses d
+SET retry_after = now() + interval '120 seconds',
+    dispatch_attempts = dispatch_attempts + 1
+FROM due
+WHERE d.id = due.id
+RETURNING d.*;
+```
+
+A few small rules make it safe:
+
+- **Lease:** the `retry_after` of 120 seconds means a crashed worker's dose becomes claimable again.
+- **Attempt cap:** `dispatch_attempts` stops a dose after 5 tries.
+- **Grace window:** a dose more than 60 minutes late is skipped, because a reminder for 8 am that arrives at noon is worse than none.
+- **Snooze:** a snooze raises an `alert_version`, so the new alert gets a new dedupe key and is delivered once.
+
+## Don't trust it, check it yourself
+
+Before deciding this is enough, test the behaviour on **your own database**.
+
+**Step 1: run the claim twice.** The first run should return the due dose, and the second should return nothing, because the lease is active.
+
+**Step 2: look for the duplicate.** Run the same insert with the same `dedupe_key` twice and confirm only one row exists.
+
+```sql
+SELECT dedupe_key, count(*) FROM user_notifications GROUP BY 1 HAVING count(*) > 1;
+```
+
+**Step 3: read the plan.** Put `EXPLAIN (ANALYZE, BUFFERS)` in front of the claim query and check that it uses an index on `(status, due_at)` rather than a `Seq Scan` over a large table.
+
+**Step 4: write tests.** Pass the queue, database and push client into your functions as arguments, so unit tests run with fakes. Then run the real SQL on a scratch database. Finally, break one line of production code on purpose and make sure a test fails. A check you've never seen fail proves little.
+
+A few things I learned from doing this:
+
+- **On a tiny table, a Seq Scan is fine.** Don't add indexes to prove a point.
+- **Test on staging or your local machine, not production.**
+
+## When a Redis queue does make sense
+
+I'm not saying Redis queues are bad. The point is **when** to add one. Signs it may be time:
+
+| Signal | What it means |
+|---|---|
+| Queue tables grow faster than they are cleaned | The database is carrying too much job traffic |
+| Worker polling shows up in your slow-query logs | Queue load is competing with real queries |
+| You need thousands of jobs per second | Postgres is no longer the right place for them |
+
+If your measurements show these problems, add the dedicated queue then.
+
+## Keep the door open
+
+Put sending behind **one function**, for example `notify({ userId, type, dedupeKey, channels })`. Today it writes to Postgres and enqueues in pg-boss. Later it can enqueue somewhere else, and the rest of your app doesn't change.
+
+## Conclusion
+
+We have a lot of powerful technologies, and it's tempting to use them all. But a tool should be added because the guarantees demand it, not because it's the standard answer.
+
+Before choosing, ask how much load you have now, what failure you can't accept, and what Postgres already gives you. If it's enough today, you save the team time, money and one more system to run. When the numbers say it's time to scale, you add the next tool with evidence.
+
+Good backend engineering isn't always about adding more technology. Sometimes it's about understanding the guarantees you need and putting them where your data already lives.
