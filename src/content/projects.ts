@@ -42,7 +42,7 @@ export const projects: Project[] = [
     description: "Animated marketing website for a marble business.",
     tags: ["Next.js", "GSAP", "SEO","Blog","Freelance"],
     image: "/images/projects/legacy-marble.png",
-    url: "https://legacy-marble.com",
+    url: "www.legacy-marble.com",
     year: "2026",
     role: "Freelance Full-Stack Developer",
     overview: "The owner of Legacy Marble wanted a website that shows what the business sells, builds trust with testimonials from past clients, and ranks on search through a blog. They also wanted the site to feel interactive and not like a plain catalogue. I designed, built and deployed it end to end as a freelance project, with animated, interactive front-end work using GSAP, Framer Motion and Three.js.",

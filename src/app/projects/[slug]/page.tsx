@@ -68,7 +68,7 @@ export async function ProjectContent({
         <div className="mt-8 flex flex-wrap gap-3">
           {project.url && (
             <a
-              href={project.url}
+              href={"https://" + project.url}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-full bg-accent px-5 py-2 text-sm font-semibold text-[var(--on-accent)] transition hover:opacity-80"
@@ -79,7 +79,7 @@ export async function ProjectContent({
           {project.github && (
             <a
               href={project.github}
-              target="_blank"
+              target="blank"
               rel="noopener noreferrer"
               className="rounded-full border border-[var(--line)] px-5 py-2 text-sm font-semibold transition hover:bg-[var(--line)]"
             >
