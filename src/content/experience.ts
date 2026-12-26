@@ -20,12 +20,12 @@ export const experience: Experience[] = [
     company: "MediSetu", // TODO: confirm actual company name
     role: "Software Engineer",
     start: "May 2026",
-    end: "Present",
+    end: "Dec 2026",
     tech: ["react", "node", "express", "postgres", "docker", "nginx", "aws","zoho","redis","next"],
     highlights: [
       "Core engineer on a healthcare SaaS for appointment booking, patient management and lab operations (AppointMyDoctor for patients, MediSetu for clinics).",
       "Cut API response latency from 100–200 ms to 3–5 ms by optimizing backend APIs and database queries.",
-      "Deployed and maintain the backend end-to-end with Docker, AWS CloudWatch and Utho, with Nginx as a reverse proxy that blocks unauthorized API endpoints.",
+      "Deployed and maintained the backend end-to-end with Docker, AWS CloudWatch and Utho, with Nginx as a reverse proxy that blocks unauthorized API endpoints.",
       "Integrated Zoho payments, Meta WhatsApp API, ABHA health-ID linking and Server-Sent Events for real-time notifications.",
     ],
   },
@@ -33,7 +33,7 @@ export const experience: Experience[] = [
     slug: "kuchoriya",
     company: "Kuchoriya TechSoft", // TODO: confirm spelling
     role: "Full Stack Developer",
-    start: "Feb 2026",
+    start: "Jan 2026",
     end: "May 2026",
     tech: ["node", "express", "postgres", "aws", "react","next"],
     highlights: [
@@ -46,7 +46,7 @@ export const experience: Experience[] = [
     slug: "bharg-it",
     company: "Bharg IT Solutions",
     role: "MERN Developer",
-    start: "Feb 2024",
+    start: "Jan 2024",
     end: "Jun 2024",
     tech: ["react", "reactquery", "node", "express", "dotnet"],
     highlights: [
@@ -55,7 +55,7 @@ export const experience: Experience[] = [
       "Reduced cumulative layout shift and improved load performance with prefetching and efficient API usage.",
     ],
   },
-   {
+  {
     slug: "freelance",
     company: "Freelance",
     role: "Full-Stack Developer",

@@ -2,16 +2,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { projects, type Project } from "@/content/projects";
 
-// Bento placement on desktop: 2 left, 1 tall center, 2 right
+// Bento placement on desktop: first project is the large one, the rest fill around it
 const placement = [
-  "lg:col-start-1 lg:row-start-1",
-  "lg:col-start-1 lg:row-start-2",
-  "lg:col-start-2 lg:row-start-1 lg:row-span-2",
+  "sm:col-span-2 lg:col-start-1 lg:row-start-1 lg:row-span-2",
   "lg:col-start-3 lg:row-start-1",
   "lg:col-start-3 lg:row-start-2",
+  "lg:col-start-1 lg:row-start-3",
+  "lg:col-start-2 lg:row-start-3",
+  "lg:col-start-3 lg:row-start-3",
 ];
 
-function Card({ p, className }: { p: Project; className: string }) {
+function Card({ p, className, large }: { p: Project; className: string; large: boolean }) {
   return (
     <Link
       href={`/projects/${p.slug}`}
@@ -21,7 +22,7 @@ function Card({ p, className }: { p: Project; className: string }) {
         src={p.image}
         alt={p.title}
         fill
-        sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+        sizes={large ? "(min-width: 1024px) 66vw, 100vw" : "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"}
         className="object-cover transition duration-500 group-hover:scale-105"
       />
 
@@ -71,7 +72,7 @@ export default function ProjectsSection() {
 
         <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:auto-rows-[240px]">
           {projects.map((p, i) => (
-            <Card key={p.slug} p={p} className={placement[i] ?? ""} />
+            <Card key={p.slug} p={p} className={placement[i] ?? ""} large={i === 0} />
           ))}
         </div>
       </div>

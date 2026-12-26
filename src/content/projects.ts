@@ -4,9 +4,9 @@ export interface Project {
   description: string; // short line for the card
   tags: string[];
   image: string; // card + detail cover
-  url?: string; // live site
+  url?: string; // live site, without https://
   github?: string;
-  status?: "In progress";
+  status?: "In progress" | "Beta";
   year: string;
   role: string;
   overview: string; // what it is and why it exists
@@ -15,6 +15,30 @@ export interface Project {
 }
 
 export const projects: Project[] = [
+  {
+    slug: "videoops",
+    title: "VideoOps",
+    description: "Turns one MP4 into vertical, square and landscape versions, with a crop preview before you export. Live now as a free beta.",
+    tags: ["Java", "Spring Boot", "Angular", "PostgreSQL", "AWS S3", "AWS SQS", "FFmpeg", "Docker"],
+    image: "/images/projects/videoops.webp",
+    url: "videoops.rajeshwar.in",
+    github: "https://github.com/rsr11/Videoops-backend",
+    status: "Beta",
+    year: "2026",
+    role: "Solo Developer",
+    overview:
+      "The same video often has to go out as a vertical Reel, a square post and a landscape upload. VideoOps takes your MP4s, shows what stays in frame for each format, and converts them in bulk while you follow each job on a dashboard. I built it end to end: the Angular app, the Spring Boot API, the FFmpeg worker and the AWS deployment. It is in free beta while I collect feedback from real users.",
+    highlights: [
+      "Direct uploads: the browser sends files straight to S3 with short-lived signed links, so video never passes through the API.",
+      "Background conversion: jobs go through SQS to a separate FFmpeg worker, so a slow conversion never blocks the API.",
+      "Transactional outbox: the job and its queue event are saved in one database transaction, so a job is never lost between PostgreSQL and SQS.",
+      "Reliable worker: leases with heartbeats, retries with backoff, and permanent failures that stop retrying and tell the user why.",
+      "Secure sessions: Google sign-in, 15-minute access tokens, and refresh tokens that rotate on every use, where reusing an old one revokes the session.",
+      "Plan quotas and a site-wide daily limit that hold under simultaneous requests, enforced with row locks and conditional updates.",
+      "More than 340 backend tests, most against a real PostgreSQL in Testcontainers, plus more than 50 Playwright browser tests, run in GitHub Actions.",
+      "Deployed on AWS EC2 with Docker, with Caddy handling HTTPS and serving the Angular app.",
+    ],
+  },
   {
     slug: "appointmydoctor",
     title: "AppointMyDoctor",
@@ -72,7 +96,7 @@ export const projects: Project[] = [
     description: "Animated website built for a client.",
     tags: ["Next.js", "Framer Motion","PHP"],
     image: "/images/projects/skilltyro.png",
-    url: "https://skilltyro.com",
+    url: "skilltyro.com",
     year: "2024",
     role: "Freelance Full-Stack Developer",
     overview: "hyderabad based client, need website to sell the courses and can store user details.",

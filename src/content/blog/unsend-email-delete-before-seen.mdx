@@ -1,0 +1,120 @@
+---
+title: "Can You Unsend an Email? Designing \"Delete Before Seen\""
+date: "2026-12-26"
+summary: "WhatsApp lets you delete a message before it's seen. Plain SMTP can't. Here's how to design the same feeling for email: a send delay, a read-aware mailbox and link-based delivery."
+tags: ["System Design", "Email", "Backend"]
+cover: "/images/blog/unsend-email-delete-before-seen.png"
+draft: false
+---
+
+> **TL;DR:** You can't pull back an email once SMTP delivers it. But you can design "delete before seen" with three tools: a short send delay, a read-aware mailbox when you own both inboxes, and link-based delivery for everyone else.
+
+## Introduction
+
+In a system design interview I was asked: *"In WhatsApp you can delete a message before the other person sees it. Can we build the same thing for email? If yes, how?"*
+
+It sounds like a small feature. It turned out to be a good lesson in how email actually works, and in designing around a protocol you can't change. Here's how I'd answer it now, written up so I understand it properly myself.
+
+## The short answer
+
+With plain email, no. Once a message reaches the other person's mail server, it's out of your hands. But you can design a system that gives users the same feeling, and the way you do it depends on where the recipient's inbox lives.
+
+## First, how email moves
+
+Email runs on a few protocols, each with one job:
+
+- **SMTP (Simple Mail Transfer Protocol)** pushes mail from one server to the next. Think of it as post offices handing a letter along until it reaches the right town.
+- **IMAP and POP3** are how a mail app reads what's sitting in your mailbox. IMAP keeps it synced with the server; POP3 usually just downloads it.
+- **MX records** in DNS tell the world which server receives mail for a domain. Point `anycompany.com`'s MX record at Google, and Google holds those inboxes.
+
+The key point: SMTP only knows how to move mail forward. It has no "give it back" step. It also can't tell you whether the message was opened, because reading happens later, on the recipient's side. Read receipts and tracking pixels try to fill that gap, but the recipient can decline or block them, so you can't build a guarantee on them.
+
+Once Gmail's server accepts your message, it's Gmail's copy, not yours. So "delete if unseen" can't be bolted onto SMTP. We have to design around it.
+
+## Case 1: both users are on our own mail system
+
+Say `rajeshwar@anycompany.com` writes to `priya@anycompany.com`, and the company runs its own mail system.
+
+Here the message never leaves our servers. Real mail servers such as Dovecot often store messages as files with a "seen" flag, but the idea is easier to see as a table, with one row per recipient:
+
+| Column         | Purpose                     |
+| -------------- | --------------------------- |
+| `message_id`   | The message                 |
+| `recipient_id` | Whose inbox it's in         |
+| `read_at`      | Empty until Priya opens it  |
+| `deleted_at`   | Set when the sender unsends |
+
+Unsend becomes one conditional update:
+
+```sql
+UPDATE mailbox
+SET deleted_at = now()
+WHERE message_id = $1
+  AND recipient_id = $2
+  AND read_at IS NULL
+  AND deleted_at IS NULL;
+```
+
+If Priya opened it a moment before, the update changes zero rows, and we tell the sender it was already seen.
+
+That's only half of it, though. Opening the message has to follow the same rule:
+
+```sql
+UPDATE mailbox
+SET read_at = COALESCE(read_at, now())
+WHERE message_id = $1
+  AND recipient_id = $2
+  AND deleted_at IS NULL
+RETURNING message_id;
+```
+
+The app shows the body only if this returns a row. If it loaded the body first and set `read_at` afterwards, the sender could unsend in between and be told "not seen" while Priya was already reading. With both updates touching the same row, Postgres runs them one after the other, so exactly one side wins.
+
+There's one catch. This works when Priya reads mail through **our** app. If her phone has already synced the message over IMAP, or shown a preview in a notification, she may have seen it while `read_at` is still empty.
+
+Microsoft does a version of this in Exchange Online: its message recall removes mail from the recipient's mailbox, but [only inside the same organization](https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/work-with-cloud-based-message-recall). By default it can even recall messages that were already read.
+
+## Case 2: the recipient is on someone else's server
+
+Now Rajeshwar writes to someone at `gmail.com`. The mail leaves our server and lands on Google's. We can't touch it.
+
+The trick is to **not send the content at all**.
+
+1. Store the real message on our own server.
+2. Send an email that only says "You've got a message from Rajeshwar", with a long, random link to view it.
+3. When the recipient clicks "Show message" on that page, record `read_at` and show the content.
+4. If the sender unsends before that, delete the stored message. The link now shows "This message was removed."
+
+The email itself stays in their inbox, but the content is gone. Gmail's confidential mode works in a similar way: Gmail [sends only the subject and a link](https://knowledge.workspace.google.com/admin/gmail/advanced/protect-gmail-messages-with-confidential-mode) over SMTP, and the sender can remove access later.
+
+The trade-offs are worth saying out loud in an interview:
+
+- **Friction:** the recipient has to click through to read.
+- **False opens:** link previews and security scanners may open the link automatically. That's why step 3 counts a button click, not the page load.
+- **Trust:** an email that is just a link looks a lot like phishing.
+- **Storage:** we now hold private messages, so we have to secure them and decide how long to keep them.
+
+## Case 3: a simple add-on for everyone
+
+Hold every outgoing message in a short queue, say 30 seconds, before handing it to SMTP. Unsend during that window just cancels it. This is the idea behind Gmail's "Undo send", and it works for any recipient, because the mail truly hasn't left yet.
+
+The same race shows up here: the user may press unsend just as the worker picks the message up. The fix is the same too. Cancel only if the status is still `scheduled`, and have the worker change the status to `sending` in one conditional update before it talks to SMTP.
+
+I wrote about running a queue like this without extra infrastructure in [Build Notifications on Postgres First](/blog/notifications-on-postgres-pg-boss).
+
+## Putting it together
+
+| Situation            | Design                                         | Can we unsend?                    |
+| -------------------- | ---------------------------------------------- | --------------------------------- |
+| Any recipient        | Delayed outbound queue                         | Yes, for the first 30 seconds     |
+| Same mail system     | Mailbox with `read_at` and conditional updates | Yes, until it's opened in our app |
+| Outside mail server  | Link-based delivery, content on our server     | Yes, until they view the content  |
+| Outside, plain email | Normal SMTP delivery                           | No, once the delay is over        |
+
+The lesson I took away: when a protocol can't do what you need, don't fight it. Change what you send through it.
+
+## What I'm building next
+
+I'm building a small demo in Node and PostgreSQL: two users, an inbox table with a read flag, an unsend button that only works while the message is unread, and the link trick for outside addresses using a service like Brevo. I'll write a follow-up post with the code and what broke along the way.
+
+*If you'd design this differently, I'd love to hear how.*
