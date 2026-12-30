@@ -23,10 +23,12 @@ export const experience: Experience[] = [
     end: "Dec 2026",
     tech: ["react", "node", "express", "postgres", "docker", "nginx", "aws","zoho","redis","next"],
     highlights: [
-      "Core engineer on a healthcare SaaS for appointment booking, patient management and lab operations (AppointMyDoctor for patients, MediSetu for clinics).",
+      "Core engineer on a healthcare SaaS (AppointMyDoctor for patients, MediSetu for clinics). Worked on the pilot run, joined client demos and gave product input.",
       "Cut API response latency from 100–200 ms to 3–5 ms by optimizing backend APIs and database queries.",
-      "Deployed and maintained the backend end-to-end with Docker, AWS CloudWatch and Utho, with Nginx as a reverse proxy that blocks unauthorized API endpoints.",
-      "Integrated Zoho payments, Meta WhatsApp API, ABHA health-ID linking and Server-Sent Events for real-time notifications.",
+      "Built doctor and clinic search in Hindi, English and Hinglish on PostgreSQL, and used pg-boss for background jobs, avoiding the cost of Elasticsearch and a separate queue.",
+      "Designed a notification module for push, in-app, WhatsApp and email, with real-time updates using Server-Sent Events and Redis.",
+      "Integrated Zoho Payments, the Meta WhatsApp API and ABHA health-ID linking, and built secure appointment, prescription and invoice APIs.",
+      "Tested releases with Postman, Playwright and k6, and deployed with Docker, Nginx, Utho and AWS CloudWatch.",
     ],
   },
   {
@@ -37,7 +39,7 @@ export const experience: Experience[] = [
     end: "May 2026",
     tech: ["node", "express", "postgres", "aws", "react","next"],
     highlights: [
-      "Designed a multi-tenant architecture with isolated per-company databases for a SaaS platform.",
+      "Designed a multi-tenant architecture with isolated per-company databases for a SaaS CRM.",
       "Built and maintained 30+ REST APIs with JWT authentication and RBAC across 5+ user roles.",
       "Integrated HLS (m3u8) adaptive streaming with AWS S3, supporting 5GB+ media files across devices.",
     ],
@@ -51,8 +53,8 @@ export const experience: Experience[] = [
     tech: ["react", "reactquery", "node", "express", "dotnet"],
     highlights: [
       "Migrated a Hospital ERP backend from .NET to Node.js and Express while preserving core functionality.",
-      "Added React Query for server-state management, caching and background sync.",
-      "Reduced cumulative layout shift and improved load performance with prefetching and efficient API usage.",
+      "Sped up slow MySQL queries with indexing and query tuning.",
+      "Cut page-load time and layout shift with React Query caching, prefetching and background sync.",
     ],
   },
   {

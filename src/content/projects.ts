@@ -90,30 +90,4 @@ export const projects: Project[] = [
     overview: "Most money apps either track expenses or send bill reminders, but they don’t help you save for specific things you want. Buggy Bank combines both. Each wishlist item (a phone, a trip) gets its own piggy with a target amount and date, so progress is visible. A streak system rewards consistent saving, and one obligations engine handles EMIs, rent and bills with pre-generated due dates and scheduled reminders. A dashboard pulls it together into a single “free to spend” number: your balance minus what’s saved in piggies and what’s due soon.",
     highlights: ["Ledger-based design: balances and piggy savings are derived from append-only transaction ledgers instead of editable fields, so numbers can’t drift and every rupee is traceable.","Money stored as integers (paise), avoiding floating-point errors.","One obligations engine for EMIs, rent and bills (including rent you collect), rather than three duplicate systems.","Timezone-aware streaks: streak periods are calculated in the user’s timezone, so a late-night deposit counts for the right day or week.","Safe scheduled reminders using a Postgres queue with FOR UPDATE SKIP LOCKED, so notifications aren’t sent twice even with multiple instances.","Feature-based Spring Boot structure with event-driven side effects, keeping modules decoupled.","Atomic “mark as paid”: one transaction updates the due item and records the expense, and a unique constraint prevents double payment."],
   },
-  {
-    slug: "skilltyro",
-    title: "Skilltyro",
-    description: "Animated website built for a client.",
-    tags: ["Next.js", "Framer Motion","PHP"],
-    image: "/images/projects/skilltyro.png",
-    url: "skilltyro.com",
-    year: "2024",
-    role: "Freelance Full-Stack Developer",
-    overview: "hyderabad based client, need website to sell the courses and can store user details.",
-    highlights: ["Created backend for storing their user data.","created multi-page website showcasing about their courses."],
-  },
-  {
-    slug: "productr",
-    title: "Productr",
-    description: "A product management and CRM platform where you list items, set them live or archive them, and manage multiple product images with drag and drop.",
-    tags: ["React.js","Node.js","Email","Cloudnary","MongoDb"],
-    image: "/images/projects/productr.png",
-    url: "", // TODO: live link
-    year: "2025",
-    role: "",
-    overview: "Productr is a web platform for managing a product catalogue. You add products, publish them to make them live, or archive them when they’re no longer sold. Each product can have several images, and you change or reorder them by dragging and dropping.",
-    highlights: ["Add and manage products from a single CRM-style dashboard.","Switch any product between live and archived.","Multiple images per product, changed with drag and drop."
-
-    ],
-  },
 ];

@@ -1,0 +1,181 @@
+---
+title: "What Happens When a User Taps Twice? Idempotency Explained"
+date: "2026-12-30"
+summary: "One slow button, two taps, two jobs. Here's how idempotency keys, a unique constraint and an atomic claim turn repeated requests into one result, with examples from VideoOps."
+tags: ["System Design", "Backend", "PostgreSQL"]
+cover: "/images/blog/idempotency-double-tap.png"
+draft: false
+---
+
+> **TL;DR:** Networks retry, users double-tap and queues deliver twice. Give each action a key, let a unique constraint in the database pick one winner, and return the same result to everyone else. For background work, make each worker claim the job in one atomic `UPDATE` before it starts.
+
+## Introduction
+
+You tap "Convert". Nothing happens. So you tap again.
+
+How many videos did you just make?
+
+If the server treats every request as new, the answer is two. Twice the work, twice the cost, and a confused user looking at two copies of the same thing. For a video that's annoying. For a payment it's a lot worse.
+
+The fix is called **idempotency**. It's a big word for a simple idea, and I ran into it while building VideoOps, my app that converts one video into vertical, square and landscape versions.
+
+## What idempotent means
+
+An operation is idempotent if doing it once or doing it ten times leaves the system in the same state.
+
+Think of an elevator button. You can press it ten times, but the elevator still comes once.
+
+In HTTP, some methods are meant to work this way already:
+
+| Method               | Idempotent? | Why                                                   |
+| -------------------- | ----------- | ----------------------------------------------------- |
+| `GET`                | Yes         | It only reads                                         |
+| `PUT`                | Yes         | Setting the same value twice changes nothing new      |
+| `DELETE`             | Yes         | After the first delete, it's already gone             |
+| `POST`               | No          | Each call can create something new                    |
+| `PATCH`              | No          | It depends on the change, such as "add 1 to the count" |
+
+So `POST` is where we have to do the work ourselves.
+
+## It's not only double taps
+
+Disabling the button after the first tap is a good idea, but it doesn't solve the problem. Repeats come from many places:
+
+- The request reaches the server, but the response gets lost, so the app retries.
+- The user refreshes the page or opens a second tab.
+- A proxy or HTTP client retries after a timeout.
+- A message queue delivers the same message twice.
+
+In the first case, the client **can't know** whether the work was done. It has to be safe to ask again.
+
+## Step 1: give every action a key
+
+The client creates a random key for the action and sends it with the request:
+
+```http
+POST /jobs
+Idempotency-Key: 8e03978e-40d5-43e8-bc93-6894a57f9324
+```
+
+One detail matters more than it looks: the key belongs to the **action**, not to the tap. If you create a new key on every click, a double tap sends two different keys and you're back to two jobs.
+
+```ts
+// Wrong: every tap gets its own key
+onConvert() {
+  this.createJob(crypto.randomUUID());
+}
+
+// Right: one key for this video and format, reused for every retry
+private readonly key = crypto.randomUUID();
+
+onConvert() {
+  this.createJob(this.key);
+}
+```
+
+Create a new key only when the user really starts something new, such as choosing another video.
+
+## Step 2: let the database pick the winner
+
+The obvious server code is "check, then save":
+
+```text
+1. Is there already a job with this key?
+2. No? Create one.
+```
+
+It works in testing and fails when two requests arrive at the same moment. Both ask, both hear "no", and both create a job.
+
+So don't check first. Put a unique index on the key and let the database decide:
+
+```sql
+CREATE UNIQUE INDEX uq_render_jobs_idempotency_key
+ON render_jobs (idempotency_key)
+WHERE idempotency_key IS NOT NULL;
+```
+
+Then insert, and do nothing if the key is already there:
+
+```sql
+INSERT INTO render_jobs (id, preset, status, idempotency_key, request_fingerprint)
+VALUES ($1, $2, 'PENDING', $3, $4)
+ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL
+DO NOTHING;
+```
+
+The number of inserted rows tells you what happened:
+
+- **1 row:** you're first. Do the work.
+- **0 rows:** someone was here before you. Load the existing job and return it.
+
+I tested this on PostgreSQL with four inserts at the same moment, 40 times. Every round ended with exactly one job. If the first transaction is still open, the second insert waits for it to finish instead of guessing.
+
+## Step 3: check that it's really the same request
+
+What if a client reuses a key by mistake, with a different video? Returning the old job would be wrong, and creating a new one would break the promise.
+
+So store a **fingerprint** of the request next to the key, such as a SHA-256 hash of its contents. When a key comes back:
+
+- Same key, same fingerprint: return the existing job.
+- Same key, different fingerprint: reject it with a clear error.
+
+[Stripe does this too](https://docs.stripe.com/api/idempotent_requests): it compares the parameters with the original request and returns an error if they don't match.
+
+If your app has user accounts, make the key unique **per user**, for example on `(owner_id, idempotency_key)`. Otherwise one user's key could match another user's job.
+
+## The same problem inside VideoOps
+
+Keys protect the front door. But VideoOps has a second place where work can repeat: the queue.
+
+When you start a conversion, the API saves the job and a message goes to Amazon SQS. A worker picks it up and runs FFmpeg. SQS standard queues promise to deliver a message at least once, which means [sometimes more than once](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html). Two workers could get the same job and convert the same video.
+
+So a worker isn't allowed to start until it **claims** the job. This is a simplified version of the query:
+
+```sql
+UPDATE render_jobs
+SET status = 'PROCESSING',
+    worker_claim_token = $1,
+    worker_lease_until = now() + interval '10 minutes'
+WHERE id = $2
+  AND status = 'PENDING'
+RETURNING id;
+```
+
+Two workers can run it at the same moment, but Postgres updates the row for one of them first. When the second one gets its turn, the status is no longer `PENDING`, so nothing matches:
+
+- **1 row returned:** the job is yours. Convert the video.
+- **0 rows returned:** another worker has it. Stop.
+
+Two messages, one video.
+
+### What if the worker crashes?
+
+If a worker claims a job and then dies, the job would be stuck in `PROCESSING` forever. That's why the claim has a time limit, called a **lease**. A healthy worker keeps renewing it. If the lease runs out, another worker may claim the job again.
+
+That means the conversion itself can run twice after a crash. What matters is that only the worker holding the current claim token can save the result. The work may repeat, but the outcome doesn't.
+
+## What I found in my own code
+
+While writing this, I went back to check VideoOps and found a gap.
+
+My first version of the jobs API had all of this: the key, the unique index and the fingerprint. Later I rebuilt the endpoint to support user accounts and direct uploads to S3, and the key didn't come along. The workers were protected, but the front door wasn't.
+
+Nothing had broken, so nothing told me. That's the tricky part about idempotency: you don't notice it's missing until the network has a bad day. Adding it back is next on my list.
+
+## Checklist
+
+1. Create one key per action and reuse it for every retry.
+2. Put a **unique constraint** on the key. Don't check first and save later.
+3. Store a fingerprint, and reject a reused key with different content.
+4. Make the key unique per user.
+5. Return the original result for a repeat, not an error.
+6. In background workers, claim the job in one atomic update, with a lease.
+7. Decide how long to keep keys. Stripe, for example, may remove them after 24 hours.
+
+## The lesson
+
+Don't try to stop requests from arriving twice. You can't control the network, the queue or an impatient thumb. Design it so the second one doesn't matter.
+
+Same request. Same key. Same result.
+
+*You can try [VideoOps](https://videoops.rajeshwar.in) or read [the backend code](https://github.com/rsr11/Videoops-backend). Where would a double tap hurt the most in your app?*

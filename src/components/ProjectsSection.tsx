@@ -2,27 +2,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { projects, type Project } from "@/content/projects";
 
-// Bento placement on desktop: first project is the large one, the rest fill around it
-const placement = [
-  "sm:col-span-2 lg:col-start-1 lg:row-start-1 lg:row-span-2",
-  "lg:col-start-3 lg:row-start-1",
-  "lg:col-start-3 lg:row-start-2",
-  "lg:col-start-1 lg:row-start-3",
-  "lg:col-start-2 lg:row-start-3",
-  "lg:col-start-3 lg:row-start-3",
-];
-
-function Card({ p, className, large }: { p: Project; className: string; large: boolean }) {
+function Card({ p }: { p: Project }) {
   return (
     <Link
       href={`/projects/${p.slug}`}
-      className={`group relative aspect-[4/3] overflow-hidden rounded-2xl bg-[var(--line)] lg:aspect-auto ${className}`}
+      className="group relative aspect-[4/3] overflow-hidden rounded-2xl bg-[var(--line)] sm:aspect-[16/10]"
     >
       <Image
         src={p.image}
         alt={p.title}
         fill
-        sizes={large ? "(min-width: 1024px) 66vw, 100vw" : "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"}
+        sizes="(min-width: 640px) 50vw, 100vw"
         className="object-cover transition duration-500 group-hover:scale-105"
       />
 
@@ -70,9 +60,9 @@ export default function ProjectsSection() {
       <div className="page-wrap [--content-max:72rem]">
         <h2 className="font-display text-5xl tracking-tight md:text-6xl">Projects</h2>
 
-        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:auto-rows-[240px]">
-          {projects.map((p, i) => (
-            <Card key={p.slug} p={p} className={placement[i] ?? ""} large={i === 0} />
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {projects.map((p) => (
+            <Card key={p.slug} p={p} />
           ))}
         </div>
       </div>
